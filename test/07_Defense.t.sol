@@ -25,7 +25,7 @@ contract DefenseTest is ForkBase {
 
         // 模拟攻击者的砸盘（同一区块内完成）
         deal(Mainnet.USDT, address(this), Mainnet.TILT_USDT);
-        IERC20Like(Mainnet.USDT).approve(Mainnet.YPOOL, Mainnet.TILT_USDT);
+        _approve(Mainnet.USDT, Mainnet.YPOOL, Mainnet.TILT_USDT);
         ICurveYPoolLike(Mainnet.YPOOL).exchange_underlying(2, 1, Mainnet.TILT_USDT, 0);
 
         uint256 ppfsAfter = IHarvestVaultLike(Mainnet.FUSDC).getPricePerFullShare();

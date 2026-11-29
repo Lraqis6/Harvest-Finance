@@ -21,7 +21,7 @@ contract CurveSwapTest is ForkBase {
 
         uint256 amount = Mainnet.TILT_USDT;
         deal(Mainnet.USDT, address(this), amount);
-        IERC20Like(Mainnet.USDT).approve(Mainnet.YPOOL, amount);
+        _approve(Mainnet.USDT, Mainnet.YPOOL, amount);
 
         uint256 usdcBefore = IERC20Like(Mainnet.USDC).balanceOf(address(this));
         ICurveYPoolLike(Mainnet.YPOOL).exchange_underlying(2, 1, amount, 0);

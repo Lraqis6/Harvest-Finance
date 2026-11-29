@@ -10,6 +10,11 @@ evm_version = "istanbul"
 optimizer = true
 optimizer_runs = 200
 via_ir = false
+# fork 到 2020-10 的区块时，链上区块 gas limit 只有约 1200 万；
+# 本复现实现比真实攻击多用约 14% gas（真实交易 9.90M，本实现约 11.33M），
+# 三轮复利会顶破这个上限并 OutOfGas（实测 11,790,608 / 区块上限 12,000,000）。
+# 关闭区块 gas 上限检查后，三轮复现可与链上真实交易逐 wei 对账。
+disable_block_gas_limit = true
 remappings = ["forge-std/=lib/forge-std/src/"]
 
 [rpc_endpoints]

@@ -64,7 +64,7 @@ Curve yPool 的瞬时余额 → yToken 价格 → 策略报告价值 → Harvest
 
 真实交易（0x35f8...b0877）的解码结果显示，攻击者在**一次 USDC 闪电贷内部跑了 3 轮复利**。单轮流程为：
 
-1. 砸盘：把 17,222,012.640506 USDT 通过 exchange_underlying(2→1) 砸进 yPool，换出 17,216,703.208672 USDC，份额价被压到 0.971261（下跌 0.893%）；
+1. 砸盘：把 17,222,012.640506 USDT 通过 exchange_underlying(2→1) 砸进 yPool，换出 17,216,703.208672 USDC，份额价被压到 0.971260（下跌 0.893%）；
 2. 低价存入：把 49,977,468.555526 USDC 存入金库，按被压低的份额价换到 51,456,280.788906 fUSDC；
 3. 复位：把剩余 17,239,234.653146 USDC 换回 USDT（得 17,230,747.185604），份额价回升；
 4. 赎回：按回升后的价格赎回 51,456,280.788906 份，拿回 50,298,684.215219 USDC。
@@ -190,11 +190,18 @@ Harvest 在金库的 _deposit() 里写了一道闸门：require(strategy.deposit
 
 测试全部使用 vm.createSelectFork 指定区块 11,129,473；没有配置 MAINNET_RPC_URL 时用 vm.skip(true) 自动跳过而不是报错，保证 CI 环境下不会因为缺 RPC 而红。
 
+实测结果：8 个套件、20 个用例全部通过（`forge test -vv`，forge 1.10.0 / solc 0.8.10 / fork 区块 11,129,473）。
+
+需要说明的是，其中有两个只在测试层才暴露的环境陷阱，已在仓库内修复：
+
+1. **USDT 无返回值问题同样影响测试脚手架**。4.3 第 3 条记录的是攻击合约侧的写法（低级 call 包装）；而测试代码若直接用标准 ERC20 接口 `IERC20Like(USDT).approve(...)` 调用，会因 returndata 为空、ABI 解码失败而 revert。这种 revert 发生在调用返回之后的解码阶段，trace 里只有一个没有子调用栈的 `EvmError: Revert`，且失败任务卡在 `exchange_underlying` 之前、gas 仅 60 万～104 万，很容易被误判为 Curve 流动性不足。修复方式是测试基类 `ForkBase` 提供 `_approve` / `_transfer`，用低级 call 并接受 `ret.length == 0`。
+2. **fork 继承 2020 年区块的 gas limit，会限制多轮复现**。2020 年 10 月主网区块 gas limit 仅约 1200 万，而本复现比真实攻击多用约 14% gas（真实交易 9,895,111，本实现三轮 11,331,490；与 5.3 表中脚本口径的 11,312,315 相差约 0.17%，属不同计量方式，不影响结论），三轮复利在最后一笔 USDC 转账处 `OutOfGas`（实测 11,790,608）。需要注意 `--gas-limit` 只是 `--block-gas-limit` 的别名，fork 模式下会被链上区块值覆盖，必须使用 `--disable-block-gas-limit`；仓库已在 `foundry.toml` 中设置 `disable_block_gas_limit = true`，因此直接 `forge test` 即可通过。
+
 ### 4.5 无 Foundry 的复核路径
 
 为了让没有安装 Foundry 的环境也能验证，脚本 fork_replay.mjs 采用 eth_call 的 stateOverride 能力：把我们编译好的攻击合约运行时字节码"注入"一个空地址，在该历史区块上直接执行整个攻击，再解码返回值。这条路径已被本报告的全部实测数据采用，命令为：
 
-node script/fork_replay.mjs --rpc "$MAINNET_RPC_URL" --block 11129473 --rounds 1,3
+node script/fork_replay.mjs --rpc "https://eth.drpc.org" --block 11129473 --rounds 1,3
 
 ## 五、运行结果与分析
 
@@ -208,7 +215,7 @@ node script/fork_replay.mjs --rpc "$MAINNET_RPC_URL" --block 11129473 --rounds 1
 | fUSDC totalSupply | 127,588,335.242035 | 与方案文档一致 |
 | yPool coins(0..3) | yDAI / yUSDC / yUSDT / yTUSD | 与方案文档一致 |
 | yPool A() | 1000 | 与方案文档一致 |
-| get_dy_underlying(2→1, 17,222,012.640506) | 17,216,702.568694 USDC | 与链上成交 17,216,703.208672 相差 0.64 USDC（0.0000037%） |
+| get_dy_underlying(2→1, 17,222,012.640506) | 17,216,703.208642 USDC | 与链上成交 17,216,703.208672 相差 30 wei（相对差约 2×10⁻¹²） |
 | 策略 depositArbCheck() | true（选择器 0xc2a2a07b） | 闸门在攻击前是开着的 |
 
 ![图 5-1 链上事实审计的原始输出](docs/images/run_audit.png)
@@ -238,7 +245,7 @@ node script/fork_replay.mjs --rpc "$MAINNET_RPC_URL" --block 11129473 --rounds 1
 
 ### 5.4 误差来源分析
 
-偏差全部来自 fork 区块的选择：本复现 fork 到 11,129,473（攻击交易的父区块），而真实攻击发生在 11,129,474。在这一个区块内，yPool 的余额有约 0.6 USDC 级的微小变动（体现为 get_dy 报价差 0.64 USDC），这个差额进入复利循环后被放大到几十 wei～0.1 USDC。如果想做到逐 wei 一致，需要 fork 到 11,129,474 并把攻击交易本身"回滚"掉——但在同一区块内无法既包含该交易又回到其前状态，因此 0.1 USDC 级的偏差是本方法的理论上限。
+偏差主要不是来自池子报价：fork 到 11,129,473（攻击交易的父区块）时，同参数 get_dy 为 17,216,703.208642，与链上成交 17,216,703.208672 只差 30 wei。0.03～0.09 USDC 级的偏差来自两处：一是本实现与真实攻击合约在调用顺序上的差异（额外一次 USDC→USDT 补缺口兑换、回拉额取常数近似），二是多轮存取的整数取整被复利放大。如果想做到逐 wei 一致，需要 fork 到 11,129,474 并把攻击交易本身"回滚"掉——但在同一区块内无法既包含该交易又回到其前状态，因此 0.1 USDC 级的偏差是本方法的理论上限。
 
 gas 偏高的原因有二：本复现额外做了一次 USDC→USDT 的补缺口兑换（真实交易是用三轮的复利利润自然覆盖的），以及未做汇编级优化。
 
@@ -248,7 +255,7 @@ gas 偏高的原因有二：本复现额外做了一次 USDC→USDT 的补缺口
 
 | 序号 | 方案原文 | 实测结论 | 证据 |
 | --- | --- | --- | --- |
-| 1 | 攻击交易在区块 11,129,490，fork 到 11,129,489 | 攻击交易在 11,129,474，应 fork 到 11,129,473 | eth_getTransactionReceipt 返回 blockNumber=11129474；11,129,473 上 get_dy 与成交差 0.64 USDC，11,129,489 上差约 480 USDC |
+| 1 | 攻击交易在区块 11,129,490，fork 到 11,129,489 | 攻击交易在 11,129,474，应 fork 到 11,129,473 | eth_getTransactionReceipt 返回 blockNumber=11129474；11,129,473 上 get_dy 为 17,216,703.208642，与成交仅差 30 wei；11,129,489 上差约 480 USDC |
 | 2 | 单轮净利约 619,408 USDC | 单轮毛收益 321,216，净利约 101,784 USDC | 真实交易首轮赎回应为 50,298,684.215219；619,408 是"第二轮赎回 − 第一轮存入"的口径错位 |
 | 3 | 存入 49,977,468 / 赎回 50,596,877（同一轮） | 这两个数字不属于同一轮 | 第一轮赎回 50,298,684.22，第二轮赎回 50,596,877.37 |
 | 4 | 3% 闸门决定兑换额上限 | 闸门确实是硬约束，但先撞上的是流动性上限 | 2500 万 USDT 砸盘直接 revert；yUSDC 的可提现 USDC 现金仅 3,036,667.90 |
@@ -313,6 +320,8 @@ gas 偏高的原因有二：本复现额外做了一次 USDC→USDT 的补缺口
 第一步，准备归档 RPC 并写入 .env（MAINNET_RPC_URL）。第二步，forge build 编译。第三步，forge test -vv 运行全部用例；也可单独运行 forge test --match-test test_ThreeRoundsMatchRealTransaction -vv 做与链上真实交易的对账。第四步，若没有 Foundry，可执行 node script/fork_replay.mjs 等脚本复核（步骤见 README）。
 
 ### 8.3 预期输出
+
+`forge test -vv` 应输出 8 个套件、20 个用例全部通过（20 tests passed, 0 failed, 0 skipped）；若全部显示 skipped，说明 MAINNET_RPC_URL 未生效（ForkBase 会 vm.skip(true) 而不是报错）。
 
 单轮攻击净利约 101,784 USDC，三轮约 715,118 USDC，第三轮存入/赎回与链上真实交易相差小于 0.1 USDC。
 

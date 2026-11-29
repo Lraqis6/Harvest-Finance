@@ -25,7 +25,7 @@ contract DepositRedeemTest is ForkBase {
         deal(Mainnet.USDC, address(this), 50_000_000e6);
 
         // 2) 砸盘：USDT -> USDC，压低份额价
-        IERC20Like(Mainnet.USDT).approve(Mainnet.YPOOL, Mainnet.TILT_USDT);
+        _approve(Mainnet.USDT, Mainnet.YPOOL, Mainnet.TILT_USDT);
         ICurveYPoolLike(Mainnet.YPOOL).exchange_underlying(2, 1, Mainnet.TILT_USDT, 0);
         assertTrue(IHarvestStrategyLike(vault.strategy()).depositArbCheck(), "gate still open");
 

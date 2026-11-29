@@ -12,7 +12,12 @@ contract FlashLoanTest is ForkBase {
 
     function setUp() public {
         _fork();
-        if (forked) probe = new FlashLoanProbe(Mainnet.UNI_USDT_WETH, Mainnet.USDT);
+        if (forked) {
+            probe = new FlashLoanProbe(Mainnet.UNI_USDT_WETH, Mainnet.USDT);
+            // 闪电兑换要额外补 0.3% 手续费（借 100 万约需 3,009 USDT），
+            // 探针合约自身没有这笔钱，先预置 1 万 USDT 作为手续费来源。
+            deal(Mainnet.USDT, address(probe), 10_000e6);
+        }
     }
 
     function test_BorrowThenRepay() public {

@@ -17,6 +17,16 @@
     }
   ],
   "gasUsed": 11312315,
+  "forgeTest": {
+    "toolchain": "forge 1.10.0 / solc 0.8.10",
+    "forkBlock": 11129473,
+    "suites": 8,
+    "tests": 20,
+    "passed": 20,
+    "failed": 0,
+    "skipped": 0,
+    "notes": "需要 disable_block_gas_limit=true；token approve/transfer 走低级 call 以兼容无返回值的 USDT"
+  },
   "fingerprint": [
     {
       "address": "0xf0358e8c3CD5Fa238a29301d0bEa3D63A17bEdBE",
